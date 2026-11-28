@@ -58,6 +58,11 @@ struct SemNode {
             SemNode * r = NULL)
         : id(a), type(t), isPrivate(false), line(l), col(c),
           ref(r), self(NULL), bodyPos(-1), bodyLine(0) {}
+
+    // A variable of a class type owns its object. Normally the interpreter
+    // destroys it (running the destructor) when the scope ends; this only
+    // releases memory left behind when execution stops with an error.
+    ~SemNode();
 };
 
 // A class instance: every object stores its own field values.
@@ -69,9 +74,15 @@ struct TObject {
     std::vector<std::pair<SemNode *, Value> > fields; // field -> value
 
     TObject() : clsTree(NULL) {}
+    // An object owns its member objects (fields of a class type).
+    ~TObject();
 
     // Value slot of the given class field, or NULL.
     Value * Find(const SemNode * field);
+
+private:
+    TObject(const TObject &);              // objects are never copied
+    TObject & operator=(const TObject &);
 };
 
 // Tree-shaped symbol table.

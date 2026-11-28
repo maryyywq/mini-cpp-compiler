@@ -2,6 +2,19 @@
 
 Tree * Tree::Cur = NULL;
 
+SemNode::~SemNode() {
+    if (type == TYPE_OBJECT && val.has)
+        delete val.obj;
+}
+
+TObject::~TObject() {
+    for (size_t i = 0; i < fields.size(); i++) {
+        const Value & v = fields[i].second;
+        if (v.type == TYPE_OBJECT && v.has)
+            delete v.obj;
+    }
+}
+
 Value * TObject::Find(const SemNode * field) {
     for (size_t i = 0; i < fields.size(); i++)
         if (fields[i].first == field)
