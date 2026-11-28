@@ -1,0 +1,146 @@
+// Interpreter tests for scalar variables and expressions.
+// A `values:` header lists the final value of every variable assigned while the
+// program runs. The header format is described in tests/test_framework.h.
+
+// TEST: 1. Assigning constants to simple variables | values: a=10, f=3.14, t=true, b=42, g=2.5, u=false
+int a;
+float f;
+bool t;
+void main()
+{
+    a = 10;
+    f = 3.14;
+    t = true;
+    int b = 42;
+    float g = 2.5;
+    bool u = false;
+}
+// END
+
+// TEST: 2. Assignments with implicit conversions across nested scopes | values: g=5, a=5, f=1, b=3, h=3.5, c=3, i=2, k=7
+int g = 5;
+void main()
+{
+    int a = 1;
+    float f = a;
+    {
+        int b = 2;
+        float h = b + 1.5;
+        a = b;
+        {
+            int c = 3;
+            b = c;
+        }
+    }
+    a = g;
+    int i = 2.9;
+    float k = 7;
+}
+// END
+
+// TEST: 3. Every operator of the language | values: a=10, b=4, c=21, d=3, e=1, m=-5, n=4, p=true, q=true, r=false, s=false, t=true, u=true, v=false, w=true, x=true
+void main()
+{
+    int a = 7 + 3;
+    int b = 7 - 3;
+    int c = 7 * 3;
+    int d = 7 / 2;
+    int e = 7 % 3;
+    int m = -5;
+    int n = +4;
+    bool p = 1 < 2;
+    bool q = 2 <= 2;
+    bool r = 3 > 4;
+    bool s = 4 >= 5;
+    bool t = 1 == 1;
+    bool u = 1 != 2;
+    bool v = true && false;
+    bool w = true || false;
+    bool x = !false;
+}
+// END
+
+// TEST: 4. Implicit conversions inside expressions | values: a=3.5, b=2.5, c=2, d=2, e=8, f=4.5, g=7, h=true, i=true, j=-1.5
+void main()
+{
+    float a = 1 + 2.5;
+    float b = 5 / 2.0;
+    int c = 5 / 2;
+    float d = 5 / 2;
+    int e = 7.9 + 1;
+    float f = (1 + 2) * 1.5;
+    int g = 2 * 3.5;
+    bool h = 1 < 1.5;
+    bool i = 2 == 2.0;
+    float j = -2.5 + 1;
+}
+// END
+
+// TEST: 5. if/else executes exactly one branch | values: a=1, b=20, c=3
+void main()
+{
+    int a = 1;
+    int b;
+    int c;
+    if (a == 1)
+        b = 20;
+    else
+        b = 30;
+    if (a > 5)
+        c = 0;
+    else if (a > 0)
+        c = 3;
+    else
+        c = 4;
+}
+// END
+
+// TEST: 6. Short-circuit evaluation skips the right operand | values: z=0, p=false, q=true
+void main()
+{
+    int z = 0;
+    bool p = z != 0 && 10 / z > 1;
+    bool q = z == 0 || 10 / z > 1;
+}
+// END
+
+// TEST: 7. Integer overflow wraps around | values: big=2147483647, wrapped=-2147483648
+void main()
+{
+    int big = 2147483647;
+    int wrapped = big + 1;
+}
+// END
+
+// Runtime errors
+
+// TEST: 8. Division by zero | error | RUN | 4 | 15 | division by zero
+void main()
+{
+    int a = 1;
+    int b = a / 0;
+}
+// END
+
+// TEST: 9. Modulo by zero | error | RUN | 4 | 15 | modulo by zero
+void main()
+{
+    int a = 1;
+    int b = a % 0;
+}
+// END
+
+// TEST: 10. Reading an uninitialized variable | error | RUN | 4 | 13 | is not initialized
+void main()
+{
+    int a;
+    int b = a + 1;
+}
+// END
+
+// TEST: 11. Real division by zero | error | RUN | 3 | 19 | division by zero
+void main()
+{
+    float f = 1.5 / 0;
+}
+// END

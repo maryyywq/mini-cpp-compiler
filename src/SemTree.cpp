@@ -1,18 +1,14 @@
 #include "SemTree.h"
-#include <stdio.h>
 
-// Текущая область видимости (текущая вершина семантического дерева)
 Tree * Tree::Cur = NULL;
 
-// Значение поля объекта по записи поля класса
-Value * TObject::Find(SemNode * field) {
+Value * TObject::Find(const SemNode * field) {
     for (size_t i = 0; i < fields.size(); i++)
         if (fields[i].first == field)
             return &fields[i].second;
     return NULL;
 }
 
-// Текстовое представление значения для вывода и тестов
 std::string ValueToString(const Value & v) {
     char buf[64];
     switch (v.type) {
@@ -23,82 +19,65 @@ std::string ValueToString(const Value & v) {
     }
 }
 
-// Текстовое имя типа значения
 const char * TypeName(DATA_TYPE t) {
     switch (t) {
         case TYPE_INT:    return "int";
         case TYPE_FLOAT:  return "float";
         case TYPE_BOOL:   return "bool";
         case TYPE_VOID:   return "void";
-        case TYPE_CLASS:  return "класс";
-        case TYPE_OBJECT: return "объект класса";
-        case TYPE_FUNCT:  return "функция";
-        case TYPE_SCOPE:  return "область видимости";
-        default:          return "неизвестный тип";
+        case TYPE_CLASS:  return "class";
+        case TYPE_OBJECT: return "object";
+        case TYPE_FUNCT:  return "function";
+        case TYPE_SCOPE:  return "scope";
+        default:          return "unknown type";
     }
 }
 
-// Текстовое имя типа объекта с учётом ссылки на класс
 std::string TypeNameOf(const SemNode * n) {
     if (n == NULL)
-        return "нет";
+        return "none";
     if (n->type == TYPE_OBJECT)
-        return std::string("объект класса ") + (n->ref ? n->ref->id : "?");
+        return std::string("object of class ") + (n->ref ? n->ref->id : "?");
     if (n->type == TYPE_FUNCT)
-        return "void (метод)";
+        return "void (method)";
     if (n->type == TYPE_CLASS)
-        return std::string("класс ") + n->id;
+        return std::string("class ") + n->id;
     return TypeName(n->type);
 }
 
-// Совместимость типов при присваивании: int и float приводятся друг к другу,
-// bool только к bool, объекты - того же класса
 bool TypesCompatible(DATA_TYPE dst, SemNode * dstCls,
                      DATA_TYPE src, SemNode * srcCls) {
-    if (dst == src) {
-        if (dst == TYPE_OBJECT)
-            return dstCls == srcCls;
-        return true;
-    }
+    if (dst == src)
+        return dst != TYPE_OBJECT || dstCls == srcCls;
     bool dstNum = (dst == TYPE_INT || dst == TYPE_FLOAT);
     bool srcNum = (src == TYPE_INT || src == TYPE_FLOAT);
     return dstNum && srcNum;
 }
 
-// Конструктор вершины дерева
 Tree::Tree(Tree * l, Tree * r, Tree * u, SemNode * d)
     : n(d), Up(u), Left(l), Right(r) {
     if (d != NULL)
         d->self = this;
 }
 
-// Деструктор: удаляет запись узла, затем рекурсивно потомков и соседей
+// A node owns its entry, its children and its right siblings.
 Tree::~Tree() {
     if (Up == NULL)
-        Cur = NULL;      // удаляется корень - текущая позиция недействительна
-    delete n;            // запись таблицы принадлежит вершине дерева
+        Cur = NULL;      // the root is being deleted: Cur would dangle
+    delete n;
     delete Left;
     delete Right;
 }
 
-// Создать первого потомка текущей области видимости
 Tree * Tree::SetLeft(SemNode * d) {
     Left = new Tree(NULL, NULL, this, d);
     return Left;
 }
 
-// Добавить следующий элемент того же уровня (в конец цепочки потомков)
 Tree * Tree::SetRight(SemNode * d) {
-    if (Left == NULL)
-        return SetLeft(d);
-    Tree * p = Left;
-    while (p->Right != NULL)
-        p = p->Right;
-    p->Right = new Tree(NULL, NULL, this, d);
-    return p->Right;
+    return AddChild(new Tree(NULL, NULL, this, d));
 }
 
-// Присоединить готовую вершину к текущей (в конец списка потомков)
 Tree * Tree::AddChild(Tree * child) {
     child->Up = this;
     if (Left == NULL) {
@@ -112,7 +91,7 @@ Tree * Tree::AddChild(Tree * child) {
     return child;
 }
 
-// Поиск идентификатора на одном уровне, области видимости TYPE_SCOPE пропускаются
+// Search the direct children of `from`; anonymous scopes are skipped.
 Tree * Tree::FindUpOneLevel(Tree * from, const std::string & id) {
     if (from == NULL)
         return NULL;
@@ -122,7 +101,7 @@ Tree * Tree::FindUpOneLevel(Tree * from, const std::string & id) {
     return NULL;
 }
 
-// Поиск идентификатора с учётом блочной видимости: текущий уровень, затем подъём до корня
+// Block-structured lookup: the current scope first, then the enclosing ones.
 Tree * Tree::FindUp(Tree * from, const std::string & id) {
     for (Tree * s = from; s != NULL; s = s->Up) {
         Tree * r = FindUpOneLevel(s, id);
@@ -132,101 +111,70 @@ Tree * Tree::FindUp(Tree * from, const std::string & id) {
     return NULL;
 }
 
-// Проверка повторного объявления в текущей области видимости
-int Tree::DupControl(Tree * addr, const std::string & a) {
+bool Tree::DupControl(Tree * addr, const std::string & a) {
     return FindUpOneLevel(addr, a) != NULL;
 }
 
-// Занести идентификатор в текущую область видимости с контролем дублирования
+// Declare an identifier in the current scope, rejecting redeclarations.
 Tree * Tree::SemInclude(const std::string & a, DATA_TYPE t, int line, int col) {
-    if (DupControl(Cur, a)) {
-        Tree * old = FindUpOneLevel(Cur, a);
+    Tree * old = FindUpOneLevel(Cur, a);
+    if (old != NULL) {
         char buf[512];
         snprintf(buf, sizeof(buf),
-                 "повторное объявление идентификатора \"%s\" "
-                 "(ранее объявлен в строке %d, позиция %d)",
+                 "redeclaration of identifier \"%s\" "
+                 "(previously declared at line %d, column %d)",
                  a.c_str(), old->n->line, old->n->col);
         throw TSemError(buf, line, col);
     }
 
     SemNode * d = new SemNode(a, t, line, col);
-    if (Cur == NULL) {               // дерево ещё не создано - создаём корень
+    if (Cur == NULL) {
         Cur = new Tree(NULL, NULL, NULL, d);
         return Cur;
     }
     return Cur->SetRight(d);
 }
 
-// Найти переменную в видимых областях, имя функции или класса переменной не является
+// Find a visible variable; class and method names are not variables.
 Tree * Tree::SemGetVar(const std::string & a, int line, int col) {
     Tree * v = FindUp(Cur, a);
-    if (v == NULL) {
-        char buf[512];
-        snprintf(buf, sizeof(buf),
-                 "идентификатор \"%s\" не объявлен", a.c_str());
-        throw TSemError(buf, line, col);
-    }
-    if (v->n->type == TYPE_FUNCT) {
-        char buf[512];
-        snprintf(buf, sizeof(buf),
-                 "\"%s\" - функция (метод), а не переменная", a.c_str());
-        throw TSemError(buf, line, col);
-    }
-    if (v->n->type == TYPE_CLASS) {
-        char buf[512];
-        snprintf(buf, sizeof(buf),
-                 "\"%s\" - имя класса, а не переменная", a.c_str());
-        throw TSemError(buf, line, col);
-    }
+    if (v == NULL)
+        throw TSemError("identifier \"" + a + "\" is not declared", line, col);
+    if (v->n->type == TYPE_FUNCT)
+        throw TSemError("\"" + a + "\" is a method, not a variable", line, col);
+    if (v->n->type == TYPE_CLASS)
+        throw TSemError("\"" + a + "\" is a class name, not a variable", line, col);
     return v;
 }
 
-// Найти запись класса в видимых областях
 Tree * Tree::SemGetClass(const std::string & a, int line, int col) {
     Tree * v = FindUp(Cur, a);
-    if (v == NULL || v->n->type != TYPE_CLASS) {
-        char buf[512];
-        snprintf(buf, sizeof(buf),
-                 "класс \"%s\" не объявлен", a.c_str());
-        throw TSemError(buf, line, col);
-    }
+    if (v == NULL || v->n->type != TYPE_CLASS)
+        throw TSemError("class \"" + a + "\" is not declared", line, col);
     return v;
 }
 
-// Найти член класса по записи объекта, закрытый член виден только методам своего класса
+// Find a member of the object's class; private members are visible
+// only inside methods of the same class.
 Tree * Tree::SemFindMember(SemNode * obj, const std::string & a,
                            int line, int col) {
-    if (obj == NULL || obj->ref == NULL) {
-        char buf[512];
-        snprintf(buf, sizeof(buf),
-                 "обращение к члену \"%s\" возможно только у объекта класса",
-                 a.c_str());
-        throw TSemError(buf, line, col);
-    }
+    if (obj == NULL || obj->ref == NULL)
+        throw TSemError("member \"" + a + "\" can only be accessed on a class object",
+                        line, col);
+
+    const std::string & cls = obj->ref->id;
     for (Tree * p = obj->ref->self->Left; p != NULL; p = p->Right) {
         if (p->n == NULL || p->n->type == TYPE_SCOPE || p->n->id != a)
             continue;
-
-        // контроль прав доступа: private-член виден только методам своего класса
-        if (p->n->isPrivate && EnclosingClass() != obj->ref) {
-            char buf[512];
-            snprintf(buf, sizeof(buf),
-                     "член \"%s\" класса \"%s\" объявлен как private "
-                     "и недоступен вне класса",
-                     a.c_str(), obj->ref->id.c_str());
-            throw TSemError(buf, line, col);
-        }
+        if (p->n->isPrivate && EnclosingClass() != obj->ref)
+            throw TSemError("member \"" + a + "\" of class \"" + cls +
+                            "\" is private and not accessible outside the class",
+                            line, col);
         return p;
     }
-
-    char buf[512];
-    snprintf(buf, sizeof(buf),
-             "в классе \"%s\" нет члена \"%s\"",
-             obj->ref->id.c_str(), a.c_str());
-    throw TSemError(buf, line, col);
+    throw TSemError("class \"" + cls + "\" has no member \"" + a + "\"", line, col);
 }
 
-// Класс, в теле которого находится текущая область видимости, нужен для контроля доступа
 SemNode * Tree::EnclosingClass() {
     for (Tree * s = Cur; s != NULL; s = s->Up)
         if (s->n != NULL && s->n->type == TYPE_CLASS)
@@ -234,17 +182,17 @@ SemNode * Tree::EnclosingClass() {
     return NULL;
 }
 
-// Вход в новую область видимости (составной оператор, тело метода)
+// Open a new scope (compound statement or method body).
 Tree * Tree::SemEnterBlock(int line, int col) {
-    SemNode * d = new SemNode("", TYPE_SCOPE, line, col);
-    Tree * b = new Tree(NULL, NULL, Cur, d);
+    Tree * b = new Tree(NULL, NULL, Cur, new SemNode("", TYPE_SCOPE, line, col));
     if (Cur != NULL)
         Cur->AddChild(b);
     Cur = b;
     return b;
 }
 
-// Выход из текущей области видимости; при freeBlock записи блока удаляются
+// Close the current scope. With freeBlock the scope and its entries are deleted,
+// which is what the interpreter needs; the analyzer keeps them for printing.
 void Tree::SemExitBlock(bool freeBlock) {
     if (Cur == NULL || Cur->Up == NULL)
         return;
@@ -256,7 +204,7 @@ void Tree::SemExitBlock(bool freeBlock) {
     if (!freeBlock)
         return;
 
-    // отсоединить блок от родителя, чтобы не удалить соседние записи
+    // Unlink the block first so that deleting it does not delete its siblings.
     if (parent->Left == block) {
         parent->Left = block->Right;
     }
@@ -269,88 +217,60 @@ void Tree::SemExitBlock(bool freeBlock) {
     }
     block->Right = NULL;
     delete block;
-
-    // после освобождения памяти значение Cur должно указывать на живую вершину
-    Cur = parent;
 }
 
-// Печать дерева (от корня) в поток out
+static Tree * RootOf(Tree * t) {
+    while (t != NULL && t->Up != NULL)
+        t = t->Up;
+    return t;
+}
+
 void Tree::Print(FILE * out) {
-    Tree * root = Cur;
-    while (root != NULL && root->Up != NULL)
-        root = root->Up;
+    Tree * root = RootOf(Cur);
     if (root == NULL)
         return;
-    fprintf(out, "семантическое дерево:\n");
-    fprintf(out, "  { глобальная область (строка %d)\n",
-            root->n ? root->n->line : 1);
-    root->PrintRec(2, out);
+    fprintf(out, "semantic tree:\n");
+    fprintf(out, "  { global scope (line %d)\n", root->n ? root->n->line : 1);
+    root->PrintRec(2, out, false);
 }
 
-// Печать всех потомков вершины с отступом level
-// Печать дерева со значениями переменных и пометкой текущей области видимости
 void Tree::PrintTrace(FILE * out) {
-    Tree * root = Cur;
-    while (root != NULL && root->Up != NULL)
-        root = root->Up;
+    Tree * root = RootOf(Cur);
     if (root == NULL)
         return;
-
-    fprintf(out, "семантическое дерево:\n");
-    for (int i = 0; i < 1; i++)
-        fprintf(out, "  ");
-    fprintf(out, "{ глобальная область (строка %d)",
-            root->n ? root->n->line : 1);
-    if (root == Cur)
-        fprintf(out, "   <-- текущая область");
-    fprintf(out, "\n");
-    root->PrintTraceRec(2, out);
+    fprintf(out, "semantic tree:\n");
+    fprintf(out, "  { global scope (line %d)%s\n", root->n ? root->n->line : 1,
+            root == Cur ? "   <-- current scope" : "");
+    root->PrintRec(2, out, true);
 }
 
-// Печать потомков вершины со значениями переменных и пометкой текущей области
-void Tree::PrintTraceRec(int level, FILE * out) {
+// Print the children of this node indented by `level`.
+// withValues: print variable values and mark the current scope instead of
+// printing access specifiers.
+void Tree::PrintRec(int level, FILE * out, bool withValues) {
     for (Tree * p = Left; p != NULL; p = p->Right) {
         for (int i = 0; i < level; i++)
             fprintf(out, "  ");
 
-        if (p->n == NULL) {
-            fprintf(out, "?\n");
+        const SemNode * d = p->n;
+        if (d == NULL) {
+            fprintf(out, "?");
         }
-        else if (p->n->type == TYPE_SCOPE) {
-            fprintf(out, "{ блок (строка %d, позиция %d)",
-                    p->n->line, p->n->col);
+        else if (d->type == TYPE_SCOPE) {
+            fprintf(out, "{ block (line %d, column %d)", d->line, d->col);
         }
         else {
-            fprintf(out, "%s : %s", p->n->id.c_str(), TypeNameOf(p->n).c_str());
-            if (p->n->val.has)
-                fprintf(out, " = %s", ValueToString(p->n->val).c_str());
-            fprintf(out, " (строка %d, позиция %d)", p->n->line, p->n->col);
+            fprintf(out, "%s : %s", d->id.c_str(), TypeNameOf(d).c_str());
+            if (withValues && d->val.has)
+                fprintf(out, " = %s", ValueToString(d->val).c_str());
+            if (!withValues && d->isPrivate)
+                fprintf(out, " [private]");
+            fprintf(out, " (line %d, column %d)", d->line, d->col);
         }
-        if (p == Cur)
-            fprintf(out, "   <-- текущая область");
+        if (withValues && p == Cur)
+            fprintf(out, "   <-- current scope");
         fprintf(out, "\n");
-        p->PrintTraceRec(level + 1, out);
-    }
-}
 
-void Tree::PrintRec(int level, FILE * out) {
-    for (Tree * p = Left; p != NULL; p = p->Right) {
-        for (int i = 0; i < level; i++)
-            fprintf(out, "  ");
-
-        if (p->n == NULL) {
-            fprintf(out, "?\n");
-        }
-        else if (p->n->type == TYPE_SCOPE) {
-            fprintf(out, "{ блок (строка %d, позиция %d)\n",
-                    p->n->line, p->n->col);
-        }
-        else {
-            fprintf(out, "%s : %s%s (строка %d, позиция %d)\n",
-                    p->n->id.c_str(), TypeNameOf(p->n).c_str(),
-                    p->n->isPrivate ? " [private]" : "",
-                    p->n->line, p->n->col);
-        }
-        p->PrintRec(level + 1, out);
+        p->PrintRec(level + 1, out, withValues);
     }
 }

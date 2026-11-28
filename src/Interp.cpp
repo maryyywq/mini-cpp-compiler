@@ -1,111 +1,104 @@
 #include "Interp.h"
-#include <stdio.h>
 #include <limits.h>
 
-// по умолчанию трассировка присваиваний печатается в стандартный поток вывода
 FILE * TInterpreter::out = stdout;
 
-// проверить, что значение вычислено, и вернуть его
 static const Value & NeedValue(const Value & v, int line, int col) {
     if (!v.has)
-        throw TRunError("значение выражения не вычислено", line, col);
+        throw TRunError("expression value is not computed", line, col);
     return v;
 }
 
-// является ли значение числовым
 static bool IsNumber(const Value & v) {
     return v.type == TYPE_INT || v.type == TYPE_FLOAT;
 }
 
-// числовое значение в виде double для смешанных операций
+// Numeric value widened to double for mixed int/float operations.
 static double AsDouble(const Value & v) {
     return v.type == TYPE_INT ? (double)v.i : (double)v.f;
 }
 
-// напечатать предупреждение о неявном приведении типа
-void TInterpreter::Warn(const std::string & msg, int line, int col) {
-    if (out != NULL)
-        fprintf(out, "Предупреждение: %s (строка %d, позиция %d)\n",
-                msg.c_str(), line, col);
+// Warn when exactly one operand of a binary operation is promoted to float.
+static void WarnPromotion(const Value & a, const Value & b, int line, int col) {
+    if (a.type == TYPE_INT && b.type == TYPE_FLOAT)
+        TInterpreter::Warn("implicit conversion of left operand from int to float", line, col);
+    else if (a.type == TYPE_FLOAT && b.type == TYPE_INT)
+        TInterpreter::Warn("implicit conversion of right operand from int to float", line, col);
 }
 
-// привести значение к типу to: int и float приводятся друг к другу,
-// bool приводится к числовым и обратно (как в C++)
+void TInterpreter::Warn(const std::string & msg, int line, int col) {
+    if (out != NULL)
+        fprintf(out, "Warning: %s (line %d, column %d)\n", msg.c_str(), line, col);
+}
+
+// int and float convert to each other; bool converts to and from numbers as in C++.
 Value TInterpreter::Convert(const Value & v, DATA_TYPE to, int line, int col) {
-    if (!v.has)
+    if (!v.has || v.type == to)
         return v;
-    if (v.type == to)
-        return v;
-    if (to == TYPE_FLOAT && v.type == TYPE_INT) {
-        Warn("неявное преобразование типа int к float", line, col);
+
+    if (v.type == TYPE_INT && to == TYPE_FLOAT) {
+        Warn("implicit conversion from int to float", line, col);
         return Value::Float((float)v.i);
     }
-    if (to == TYPE_INT && v.type == TYPE_FLOAT) {
-        Warn("значение " + ValueToString(v) +
-             " обрезается при преобразовании к int", line, col);
+    if (v.type == TYPE_FLOAT && to == TYPE_INT) {
+        Warn("value " + ValueToString(v) + " is truncated when converted to int",
+             line, col);
         return Value::Int((int)v.f);
     }
     if (v.type == TYPE_BOOL && to == TYPE_INT) {
-        Warn("неявное преобразование bool к int", line, col);
+        Warn("implicit conversion from bool to int", line, col);
         return Value::Int(v.b ? 1 : 0);
     }
     if (v.type == TYPE_BOOL && to == TYPE_FLOAT) {
-        Warn("неявное преобразование bool к float", line, col);
+        Warn("implicit conversion from bool to float", line, col);
         return Value::Float(v.b ? 1.0f : 0.0f);
     }
     if (v.type == TYPE_INT && to == TYPE_BOOL) {
-        Warn("неявное преобразование int к bool", line, col);
+        Warn("implicit conversion from int to bool", line, col);
         return Value::Bool(v.i != 0);
     }
     if (v.type == TYPE_FLOAT && to == TYPE_BOOL) {
-        Warn("неявное преобразование float к bool", line, col);
+        Warn("implicit conversion from float to bool", line, col);
         return Value::Bool(v.f != 0.0f);
     }
-    throw TRunError("недопустимое приведение значения при интерпретации", line, col);
+    throw TRunError("invalid value conversion", line, col);
 }
 
-// арифметическая операция над значениями
 Value TInterpreter::Arith(const std::string & op, const Value & a,
                           const Value & b, int line, int col) {
     NeedValue(a, line, col);
     NeedValue(b, line, col);
 
     if (!IsNumber(a) || !IsNumber(b))
-        throw TRunError("арифметическая операция над нечисловым значением", line, col);
+        throw TRunError("arithmetic operation on a non-numeric value", line, col);
 
-    // операция % допустима только для целых значений
     if (op == "%") {
         if (a.type != TYPE_INT || b.type != TYPE_INT)
-            throw TRunError("операция \"%\" допустима только для целых", line, col);
+            throw TRunError("operator \"%\" requires integer operands", line, col);
         if (b.i == 0)
-            throw TRunError("остаток от деления на ноль", line, col);
+            throw TRunError("modulo by zero", line, col);
         if (a.i == INT_MIN && b.i == -1)
             return Value::Int(0);
         return Value::Int(a.i % b.i);
     }
 
-    // оба операнда целые - вычисляем в целых
     if (a.type == TYPE_INT && b.type == TYPE_INT) {
-        // + - * выполняются в беззнаковых числах: переполнение даёт
-        // «заворот» по модулю 2^32 без неопределённого поведения
+        // + - * are computed on unsigned values: overflow wraps modulo 2^32
+        // instead of being undefined behaviour.
         unsigned ua = (unsigned)a.i, ub = (unsigned)b.i;
         if (op == "+") return Value::Int((int)(ua + ub));
         if (op == "-") return Value::Int((int)(ua - ub));
         if (op == "*") return Value::Int((int)(ua * ub));
         if (op == "/") {
             if (b.i == 0)
-                throw TRunError("деление на ноль", line, col);
+                throw TRunError("division by zero", line, col);
             if (a.i == INT_MIN && b.i == -1)
-                throw TRunError("переполнение при делении", line, col);
+                throw TRunError("integer overflow in division", line, col);
             return Value::Int(a.i / b.i);
         }
     }
     else {
-        // хотя бы один операнд вещественный - второй неявно приводится к float
-        if (a.type == TYPE_INT && b.type == TYPE_FLOAT)
-            Warn("неявное преобразование левого операнда типа int к float", line, col);
-        else if (a.type == TYPE_FLOAT && b.type == TYPE_INT)
-            Warn("неявное преобразование правого операнда типа int к float", line, col);
+        WarnPromotion(a, b, line, col);
         double x = AsDouble(a);
         double y = AsDouble(b);
         if (op == "+") return Value::Float((float)(x + y));
@@ -113,38 +106,32 @@ Value TInterpreter::Arith(const std::string & op, const Value & a,
         if (op == "*") return Value::Float((float)(x * y));
         if (op == "/") {
             if (y == 0.0)
-                throw TRunError("деление на ноль", line, col);
+                throw TRunError("division by zero", line, col);
             return Value::Float((float)(x / y));
         }
     }
-    throw TRunError("неизвестная арифметическая операция \"" + op + "\"", line, col);
+    throw TRunError("unknown arithmetic operator \"" + op + "\"", line, col);
 }
 
-// операция сравнения, результат имеет тип bool
 Value TInterpreter::Compare(const std::string & op, const Value & a,
                             const Value & b, int line, int col) {
     NeedValue(a, line, col);
     NeedValue(b, line, col);
 
-    // логические значения сравниваются только друг с другом
+    // Booleans are only compared with booleans, and only for (in)equality.
     if (a.type == TYPE_BOOL || b.type == TYPE_BOOL) {
         if (a.type != TYPE_BOOL || b.type != TYPE_BOOL)
-            throw TRunError("нельзя сравнивать логическое значение с числом", line, col);
+            throw TRunError("cannot compare a boolean with a number", line, col);
         if (op == "==") return Value::Bool(a.b == b.b);
         if (op == "!=") return Value::Bool(a.b != b.b);
-        throw TRunError("операция \"" + op + "\" недопустима для bool", line, col);
+        throw TRunError("operator \"" + op + "\" is not defined for bool", line, col);
     }
     if (a.type == TYPE_OBJECT || b.type == TYPE_OBJECT)
-        throw TRunError("сравнение объектов не поддерживается интерпретатором", line, col);
+        throw TRunError("comparing objects is not supported", line, col);
     if (!IsNumber(a) || !IsNumber(b))
-        throw TRunError("сравнение нечисловых значений", line, col);
+        throw TRunError("comparison of non-numeric values", line, col);
 
-    // при сравнении int и float целое значение неявно приводится к float
-    if (a.type == TYPE_INT && b.type == TYPE_FLOAT)
-        Warn("неявное преобразование левого операнда типа int к float", line, col);
-    else if (a.type == TYPE_FLOAT && b.type == TYPE_INT)
-        Warn("неявное преобразование правого операнда типа int к float", line, col);
-
+    WarnPromotion(a, b, line, col);
     double x = AsDouble(a);
     double y = AsDouble(b);
     if (op == "<")  return Value::Bool(x <  y);
@@ -153,141 +140,109 @@ Value TInterpreter::Compare(const std::string & op, const Value & a,
     if (op == ">=") return Value::Bool(x >= y);
     if (op == "==") return Value::Bool(x == y);
     if (op == "!=") return Value::Bool(x != y);
-    throw TRunError("неизвестная операция сравнения \"" + op + "\"", line, col);
+    throw TRunError("unknown comparison operator \"" + op + "\"", line, col);
 }
 
-// логическая операция над значениями типа bool
 Value TInterpreter::Logic(const std::string & op, const Value & a,
                           const Value & b, int line, int col) {
     NeedValue(a, line, col);
     NeedValue(b, line, col);
     if (a.type != TYPE_BOOL || b.type != TYPE_BOOL)
-        throw TRunError("логическая операция над небулевым значением", line, col);
+        throw TRunError("logical operation on a non-boolean value", line, col);
     if (op == "&&") return Value::Bool(a.b && b.b);
     if (op == "||") return Value::Bool(a.b || b.b);
-    throw TRunError("неизвестная логическая операция \"" + op + "\"", line, col);
+    throw TRunError("unknown logical operator \"" + op + "\"", line, col);
 }
 
-// унарная операция над значением
 Value TInterpreter::Unary(const std::string & op, const Value & a,
                           int line, int col) {
     NeedValue(a, line, col);
     if (op == "!") {
         if (a.type != TYPE_BOOL)
-            throw TRunError("логическое отрицание допустимо только для bool", line, col);
+            throw TRunError("logical negation requires a bool operand", line, col);
         return Value::Bool(!a.b);
     }
     if (!IsNumber(a))
-        throw TRunError("унарная операция над нечисловым значением", line, col);
+        throw TRunError("unary operation on a non-numeric value", line, col);
     if (op == "+")
         return a;
     if (op == "-")
-        return a.type == TYPE_INT ? Value::Int((int)(0u - (unsigned)a.i)) : Value::Float(-a.f);
-    throw TRunError("неизвестная унарная операция \"" + op + "\"", line, col);
+        return a.type == TYPE_INT ? Value::Int((int)(0u - (unsigned)a.i))
+                                  : Value::Float(-a.f);
+    throw TRunError("unknown unary operator \"" + op + "\"", line, col);
 }
 
-// напечатать строку трассировки присваивания
 void TInterpreter::TraceAssign(const std::string & name, const std::string & value,
                                const std::string & type, int line, int col,
                                const char * scope) {
     if (out != NULL)
-        fprintf(out, "DEBUG: [%s] (строка %d:%d) Присваивание: %s = %s (%s)\n",
+        fprintf(out, "DEBUG: [%s] (line %d:%d) Assign: %s = %s (%s)\n",
                 scope ? scope : "?", line, col, name.c_str(), value.c_str(),
                 type.c_str());
 }
 
-// напечатать строку трассировки копирования поля объекта
 void TInterpreter::TraceCopy(const std::string & dst, const std::string & src,
                              const std::string & value, const std::string & type,
                              int line, int col, const char * scope) {
     if (out != NULL)
-        fprintf(out, "DEBUG: [%s] (строка %d:%d) Копирование: %s = %s, "
-                     "значение %s (%s)\n",
+        fprintf(out, "DEBUG: [%s] (line %d:%d) Copy: %s = %s, value %s (%s)\n",
                 scope ? scope : "?", line, col, dst.c_str(), src.c_str(),
                 value.c_str(), type.c_str());
 }
 
-// записать значение в переменную: приведение к типу переменной и трассировка
+static bool HoldsValue(DATA_TYPE t) {
+    return t == TYPE_INT || t == TYPE_FLOAT || t == TYPE_BOOL || t == TYPE_OBJECT;
+}
+
 void TInterpreter::Assign(SemNode * var, const Value & v, int line, int col,
                           const char * scope) {
     if (var == NULL)
-        throw TRunError("нет записи переменной для присваивания", line, col);
-    if (var->type != TYPE_INT && var->type != TYPE_FLOAT &&
-        var->type != TYPE_BOOL && var->type != TYPE_OBJECT)
-        throw TRunError("значение этого типа нельзя прочитать", line, col);
+        throw TRunError("no variable entry for assignment", line, col);
+    if (!HoldsValue(var->type))
+        throw TRunError("entry of this kind cannot hold a value", line, col);
 
-    Value cv = Convert(v, var->type, line, col);
-    var->val = cv;
-
-    // простейший отладчик интерпретатора: печатаем имя и присвоенное значение
-    TraceAssign(var->id, ValueToString(cv), TypeName(cv.type), line, col, scope);
+    var->val = Convert(v, var->type, line, col);
+    TraceAssign(var->id, ValueToString(var->val), TypeName(var->val.type),
+                line, col, scope);
 }
 
-// прочитать значение переменной
 Value TInterpreter::Load(const SemNode * var, int line, int col) {
     if (var == NULL)
-        throw TRunError("нет записи переменной", line, col);
-    if (var->type != TYPE_INT && var->type != TYPE_FLOAT &&
-        var->type != TYPE_BOOL && var->type != TYPE_OBJECT)
-        throw TRunError("значение этого типа нельзя прочитать", line, col);
+        throw TRunError("no variable entry", line, col);
+    if (!HoldsValue(var->type))
+        throw TRunError("entry of this kind cannot hold a value", line, col);
     if (!var->val.has)
-        throw TRunError("переменная \"" + var->id + "\" не инициализирована", line, col);
+        throw TRunError("variable \"" + var->id + "\" is not initialized", line, col);
     return var->val;
 }
 
-// прочитать значение поля объекта
 Value TInterpreter::LoadField(TObject * obj, const SemNode * field,
                               int line, int col) {
     if (obj == NULL)
-        throw TRunError("обращение к полю несуществующего объекта", line, col);
+        throw TRunError("field access on an object that does not exist", line, col);
 
-    Value * v = obj->Find(const_cast<SemNode *>(field));
+    Value * v = obj->Find(field);
     if (v == NULL)
-        throw TRunError("в объекте класса \"" + obj->clsName +
-                        "\" нет поля \"" + field->id + "\"", line, col);
+        throw TRunError("object of class \"" + obj->clsName +
+                        "\" has no field \"" + field->id + "\"", line, col);
     if (!v->has)
-        throw TRunError("поле \"" + field->id + "\" объекта класса \"" +
-                        obj->clsName + "\" не инициализировано", line, col);
+        throw TRunError("field \"" + field->id + "\" of an object of class \"" +
+                        obj->clsName + "\" is not initialized", line, col);
     return *v;
 }
 
-// записать значение в поле объекта
 void TInterpreter::AssignField(TObject * obj, const SemNode * field,
                                const Value & v, int line, int col,
                                const char * scope, const std::string & name) {
     if (obj == NULL)
-        throw TRunError("присваивание полю несуществующего объекта", line, col);
+        throw TRunError("assignment to a field of an object that does not exist",
+                        line, col);
 
-    Value * f = obj->Find(const_cast<SemNode *>(field));
+    Value * f = obj->Find(field);
     if (f == NULL)
-        throw TRunError("в объекте класса \"" + obj->clsName +
-                        "\" нет поля \"" + field->id + "\"", line, col);
+        throw TRunError("object of class \"" + obj->clsName +
+                        "\" has no field \"" + field->id + "\"", line, col);
 
-    Value cv = Convert(v, field->type, line, col);
-    *f = cv;
-
-    TraceAssign(name, ValueToString(cv), TypeName(field->type),
-                line, col, scope);
-}
-
-// напечатать значения всех переменных, у которых есть значение
-void TInterpreter::PrintValues(Tree * node, FILE * f) {
-    if (node == NULL || f == NULL)
-        return;
-    for (Tree * p = node->Left; p != NULL; p = p->Right) {
-        // поля классов печатаются только в составе объектов
-        bool isField = (p->n != NULL && p->n->self != NULL &&
-                        p->n->self->Up != NULL &&
-                        p->n->self->Up->n != NULL &&
-                        p->n->self->Up->n->type == TYPE_CLASS);
-        if (!isField && p->n != NULL && p->n->val.has &&
-            (p->n->type == TYPE_INT || p->n->type == TYPE_FLOAT ||
-             p->n->type == TYPE_BOOL)) {
-            fprintf(f, "  %s = %s (%s)\n",
-                    p->n->id.c_str(),
-                    ValueToString(p->n->val).c_str(),
-                    TypeName(p->n->type));
-        }
-        PrintValues(p, f);
-    }
+    *f = Convert(v, field->type, line, col);
+    TraceAssign(name, ValueToString(*f), TypeName(field->type), line, col, scope);
 }

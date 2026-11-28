@@ -1,280 +1,188 @@
-#include "defs.h"
 #include "Scanner.h"
-#include <stdio.h>
-#include <string.h>
-#include <stdlib.h>
-#include <ctype.h>
 
-// таблица ключевых слов
-static LEX Keywords[MAX_KEYW] = {
+// Keyword table and the matching token codes.
+static const char * const Keywords[MAX_KEYW] = {
     "int", "float", "bool", "void", "class",
     "public", "private", "if", "else", "main"
 };
 
-// коды типов, соответствующие ключевым словам
-static int KeywordTypes[MAX_KEYW] = {
+static const int KeywordTypes[MAX_KEYW] = {
     KW_INT, KW_FLOAT, KW_BOOL, KW_VOID, KW_CLASS,
     KW_PUBLIC, KW_PRIVATE, KW_IF, KW_ELSE, KW_MAIN
 };
 
-// конструктор: загружает текст и ставит указатель в начало
-TScanner::TScanner(const char * FileName) {
+// Load the source text and place the cursor at its beginning.
+TScanner::TScanner(const char * FileName)
+    : fileName(FileName), pos(0), line(1), tokPos(0), tokLine(1) {
     getData(FileName);
-    fileName = FileName;
-    pos     = 0;
-    line    = 1;
-    tokPos  = 0;
-    tokLine = 1;
 }
 
-// номер позиции в строке (с 1) для символа с индексом at, считается от предыдущего перевода строки
-int TScanner::ColOf(int at) {
+// Column is counted from the previous line break.
+int TScanner::ColOf(int at) const {
     int i = at;
-    while (i > 0 && text[i-1] != '\n') i--;
+    while (i > 0 && text[i - 1] != '\n')
+        i--;
     return at - i + 1;
 }
 
-// выбросить лексическую ошибку с указанием строки и позиции начала лексемы
 void TScanner::printError(const char * err, const char * lex) {
     std::string msg = err;
     if (lex != NULL && lex[0] != '\0')
-        msg += std::string(". Неверный фрагмент: \"") + lex + "\"";
+        msg += std::string(". Fragment: \"") + lex + "\"";
     throw TLexError(msg, tokLine, ColOf(tokPos));
 }
 
-// прочитать исходный модуль целиком в буфер text и добавить маркер конца
+// Read the whole file into `text` and terminate it with '\0'.
 void TScanner::getData(const char * FileName) {
-    FILE * in = fopen(FileName, "r");
+    FILE * in = fopen(FileName, "rb");
     if (in == NULL)
-        throw TError(std::string("Отсутствует входной файл ") + FileName, 0);
+        throw TError(std::string("cannot open input file ") + FileName, 0);
 
-    int i = 0;
-    char c;
-    while (fscanf(in, "%c", &c) != EOF) {
-        if (i >= MAX_TEXT - 1) {
-            fclose(in);
-            throw TLexError("Слишком большой размер исходного модуля", 0);
-        }
-        text[i++] = c;
-    }
-    text[i] = '\0'; // маркер конца текста
+    size_t n = fread(text, 1, MAX_TEXT, in);
     fclose(in);
+    if (n >= MAX_TEXT)
+        throw TLexError("source module is too large", 0);
+    text[n] = '\0';
 }
 
-// прочитать очередную лексему и вернуть её тип, изображение записывается в l
 int TScanner::Scanner(LEX l) {
-    // очищаем буфер лексемы
-    for (int i = 0; i < MAX_LEX; i++) l[i] = '\0';
+    memset(l, 0, MAX_LEX);
     int i = 0;
 
-    // запомнить начало фрагмента, чтобы ошибка указывала на его позицию
+    // Remember where the fragment starts so that errors point to it.
     tokPos  = pos;
     tokLine = line;
 
-    // пропуск незначащих символов и комментариев
-    while (true) {
-        if (text[pos] == '\0') break;
-
-        // пробельные символы
+    // Skip whitespace and comments.
+    while (text[pos] != '\0') {
         if (text[pos] == ' ' || text[pos] == '\t' || text[pos] == '\r') {
-            pos++; continue;
+            pos++;
+            continue;
         }
-        if (text[pos] == '\n') { line++; pos++; continue; }
+        if (text[pos] == '\n') {
+            line++;
+            pos++;
+            continue;
+        }
 
-        // однострочный комментарий
-        if (text[pos] == '/' && text[pos+1] == '/') {
+        // Single-line comment: // ...
+        if (text[pos] == '/' && text[pos + 1] == '/') {
             tokPos  = pos;
             tokLine = line;
             pos += 2;
             int len = 0;
             while (text[pos] != '\n' && text[pos] != '\0') {
-                if (++len > MAX_COMMENT) {
-                    printError("Слишком длинный комментарий "
-                               "(макс. 150 символов)", "");
-                }
+                if (++len > MAX_COMMENT)
+                    printError("comment is too long (max 150 characters)", "");
                 pos++;
             }
             continue;
         }
 
-        // многострочный комментарий
-        if (text[pos] == '/' && text[pos+1] == '*') {
+        // Multi-line comment: /* ... */
+        if (text[pos] == '/' && text[pos + 1] == '*') {
             tokPos  = pos;
             tokLine = line;
             pos += 2;
             int len = 0;
             while (text[pos] != '\0' &&
-                   !(text[pos] == '*' && text[pos+1] == '/')) {
-                if (++len > MAX_COMMENT) {
-                    printError("Слишком длинный комментарий "
-                               "(макс. 150 символов)", "");
-                }
-                if (text[pos] == '\n') line++;
+                   !(text[pos] == '*' && text[pos + 1] == '/')) {
+                if (++len > MAX_COMMENT)
+                    printError("comment is too long (max 150 characters)", "");
+                if (text[pos] == '\n')
+                    line++;
                 pos++;
             }
-            if (text[pos] == '\0') {
-                printError("Незакрытый комментарий", "");
-            }
+            if (text[pos] == '\0')
+                printError("unterminated comment", "");
             pos += 2;
             continue;
         }
         break;
     }
 
-    // конец исходного модуля
-    if (text[pos] == '\0') {
-        tokPos  = pos;
-        tokLine = line;
-        l[0] = '\0';
-        return T_END;
-    }
-
-    // начало очередной лексемы - для сообщений об ошибках
     tokPos  = pos;
     tokLine = line;
 
-    // идентификатор / ключевое слово / boolean
-    if (isalpha((unsigned char)text[pos]) || text[pos] == '_') {
-        int len = 0;
-        while (isalnum((unsigned char)text[pos]) || text[pos] == '_') {
-            if (++len > MAX_IDENT) {
-                printError("Слишком длинный идентификатор "
-                           "(макс. 30 символов)", l);
-            }
-            l[i++] = text[pos];
-            pos++;
-        }
-        l[i] = '\0';
+    if (text[pos] == '\0')
+        return T_END;
 
-        // ключевое слово
+    // Identifier, keyword or boolean constant.
+    if (isalpha((unsigned char)text[pos]) || text[pos] == '_') {
+        while (isalnum((unsigned char)text[pos]) || text[pos] == '_') {
+            if (i >= MAX_IDENT)
+                printError("identifier is too long (max 30 characters)", l);
+            l[i++] = text[pos++];
+        }
+
         for (int j = 0; j < MAX_KEYW; j++)
             if (strcmp(l, Keywords[j]) == 0)
                 return KeywordTypes[j];
 
-        // булевы константы
         if (strcmp(l, "true") == 0 || strcmp(l, "false") == 0)
             return BOOL_CONST;
 
         return IDENT;
     }
 
-    // числовые константы
+    // Numeric constant: digits, optionally followed by '.' and more digits;
+    // a leading '.' is allowed when a digit follows (".5").
     if (isdigit((unsigned char)text[pos]) ||
-        (text[pos] == '.' && isdigit((unsigned char)text[pos+1]))) {
-
-        bool isReal = false;
-        int  len    = 0;
-
-        // целая часть
-        while (isdigit((unsigned char)text[pos])) {
-            if (++len > MAX_CONST) {
-                printError("Слишком длинная константа "
-                           "(макс. 30 символов)", l);
+        (text[pos] == '.' && isdigit((unsigned char)text[pos + 1]))) {
+        bool isReal   = false;
+        bool seenDot  = false;
+        while (isdigit((unsigned char)text[pos]) ||
+               (text[pos] == '.' && !seenDot)) {
+            if (text[pos] == '.') {
+                seenDot = true;
+                isReal  = true;
             }
-            l[i++] = text[pos];
-            pos++;
+            if (i >= MAX_CONST)
+                printError("numeric constant is too long (max 30 characters)", l);
+            l[i++] = text[pos++];
         }
-
-        // дробная часть
-        if (text[pos] == '.') {
-            isReal = true;
-            if (++len > MAX_CONST) {
-                printError("Слишком длинная константа "
-                           "(макс. 30 символов)", l);
-            }
-            l[i++] = text[pos];
-            pos++;
-            while (isdigit((unsigned char)text[pos])) {
-                if (++len > MAX_CONST) {
-                    printError("Слишком длинная константа "
-                               "(макс. 30 символов)", l);
-                }
-                l[i++] = text[pos];
-                pos++;
-            }
-        }
-        l[i] = '\0';
         return isReal ? REAL_CONST : DEC_CONST;
     }
 
-    // одиночные и составные знаки
-    char c = text[pos];
+    // Operators and punctuation.
+    char c = text[pos++];
+    l[0] = c;
+
+    // Two-character operators: the second character is optional for
+    // `= ! < >` and mandatory for `& |`.
+    if (strchr("=!<>&|", c) != NULL && text[pos] == (c == '&' || c == '|' ? c : '=')) {
+        l[1] = text[pos++];
+        switch (c) {
+            case '=': return EQ;
+            case '!': return NEQ;
+            case '<': return LE;
+            case '>': return GE;
+            case '&': return AND;
+            case '|': return OR;
+        }
+    }
 
     switch (c) {
-        case ';': l[0]=c; l[1]='\0'; pos++; return SEMI;
-        case ',': l[0]=c; l[1]='\0'; pos++; return COMMA;
-        case '(': l[0]=c; l[1]='\0'; pos++; return LPAREN;
-        case ')': l[0]=c; l[1]='\0'; pos++; return RPAREN;
-        case '{': l[0]=c; l[1]='\0'; pos++; return LBRACE;
-        case '}': l[0]=c; l[1]='\0'; pos++; return RBRACE;
-        case ':': l[0]=c; l[1]='\0'; pos++; return COLON;
-        case '.': l[0]=c; l[1]='\0'; pos++; return DOT;
-        case '~': l[0]=c; l[1]='\0'; pos++; return TILDE;
-        case '+': l[0]=c; l[1]='\0'; pos++; return PLUS;
-        case '-': l[0]=c; l[1]='\0'; pos++; return MINUS;
-        case '*': l[0]=c; l[1]='\0'; pos++; return MULT;
-        case '%': l[0]=c; l[1]='\0'; pos++; return MOD;
-
-        case '/':
-            l[0]=c; l[1]='\0'; pos++; return DIV;
-
-        case '=':
-            l[0]=c; pos++;
-            if (text[pos] == '=') {
-                l[1]='='; l[2]='\0'; pos++;
-                return EQ;
-            }
-            l[1]='\0';
-            return ASSIGN;
-
-        case '!':
-            l[0]=c; pos++;
-            if (text[pos] == '=') {
-                l[1]='='; l[2]='\0'; pos++;
-                return NEQ;
-            }
-            l[1]='\0';
-            return NOT;
-
-        case '<':
-            l[0]=c; pos++;
-            if (text[pos] == '=') {
-                l[1]='='; l[2]='\0'; pos++;
-                return LE;
-            }
-            l[1]='\0';
-            return LT;
-
-        case '>':
-            l[0]=c; pos++;
-            if (text[pos] == '=') {
-                l[1]='='; l[2]='\0'; pos++;
-                return GE;
-            }
-            l[1]='\0';
-            return GT;
-
-        case '&':
-            l[0]=c; pos++;
-            if (text[pos] == '&') {
-                l[1]='&'; l[2]='\0'; pos++;
-                return AND;
-            }
-            l[1]='\0';
-            printError("Ожидался символ '&' после '&'", l);
-
-        case '|':
-            l[0]=c; pos++;
-            if (text[pos] == '|') {
-                l[1]='|'; l[2]='\0'; pos++;
-                return OR;
-            }
-            l[1]='\0';
-            printError("Ожидался символ '|' после '|'", l);
-
-        default:
-            l[0] = c; l[1] = '\0';
-            pos++;
-            printError("Неверный символ", l);
+        case ';': return SEMI;
+        case ',': return COMMA;
+        case '(': return LPAREN;
+        case ')': return RPAREN;
+        case '{': return LBRACE;
+        case '}': return RBRACE;
+        case ':': return COLON;
+        case '.': return DOT;
+        case '~': return TILDE;
+        case '+': return PLUS;
+        case '-': return MINUS;
+        case '*': return MULT;
+        case '/': return DIV;
+        case '%': return MOD;
+        case '=': return ASSIGN;
+        case '!': return NOT;
+        case '<': return LT;
+        case '>': return GT;
+        case '&': printError("expected '&' after '&'", l);
+        case '|': printError("expected '|' after '|'", l);
+        default:  printError("invalid character", l);
     }
 }

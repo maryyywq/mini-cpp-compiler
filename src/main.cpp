@@ -3,128 +3,94 @@
 #include "Parser.h"
 #include "SemTree.h"
 #include "Interp.h"
-#include <stdio.h>
 
-// печать ошибки: вид ошибки, строка, позиция в строке и текст сообщения
+// Print an error as "<kind> (line L, column C): <message>".
 static void ReportError(const TError & e) {
     printf("%s", e.Kind());
     if (e.line > 0 && e.col > 0)
-        printf(" (строка %d, позиция %d)", e.line, e.col);
+        printf(" (line %d, column %d)", e.line, e.col);
     else if (e.line > 0)
-        printf(" (строка %d)", e.line);
+        printf(" (line %d)", e.line);
     printf(": %s\n", e.message.c_str());
 }
 
-// лексический анализ: модуль сканируется целиком, ошибки выбрасывает сканер
-static void LexicalAnalysis(TScanner * sc) {
+// Move the scanner back to the beginning of the module before the next pass.
+static void Rewind(TScanner & sc) {
+    sc.setPos(0);
+    sc.setLine(1);
+}
+
+// Pass 1: scan the whole module; the scanner throws on the first lexical error.
+static void LexicalAnalysis(TScanner & sc) {
     LEX lex;
-    while (sc->Scanner(lex) != T_END)
-        ;   // изображение лексемы не нужно, важно лишь дойти до конца модуля
+    while (sc.Scanner(lex) != T_END)
+        ;
+    printf("Lexical analysis: no errors\n");
 }
 
-// синтаксический анализ
-static void SyntaxAnalysis(TScanner * sc) {
-    TParser parser(sc, false);
+// Pass 2: parse without semantic checks.
+static void SyntaxAnalysis(TScanner & sc) {
+    TParser parser(&sc, false);
     parser.Program();
+    printf("Syntax analysis: no errors\n");
 }
 
-// семантический анализ: тот же разбор, но с контролем контекстных условий
-static void SemanticAnalysis(TScanner * sc) {
-    TParser parser(sc, true);
+// Pass 3: parse with context condition checks and print the semantic tree.
+static void SemanticAnalysis(TScanner & sc) {
+    TParser parser(&sc, true);
     parser.Program();
-    printf("Семантический анализ выполнен\nОшибок нет\n\n");
+    printf("Semantic analysis: no errors\n\n");
     parser.SemTreeRoot()->Print();
 }
 
-// четвёртый этап: интерпретация присваиваний и выражений
-static void Interpretation(TScanner * sc, bool treeTrace) {
-    printf("\nИнтерпретация:\n");
-    TParser parser(sc, true, true, treeTrace);
+// Pass 4: interpret the program, tracing every assignment.
+static void Interpretation(TScanner & sc, bool treeTrace) {
+    printf("\nInterpretation:\n");
+    TParser parser(&sc, true, true, treeTrace);
     parser.Program();
-    printf("Интерпретация выполнена\nОшибок нет\n");
+    printf("Interpretation finished: no errors\n");
 }
 
-// вернуть сканер в начало модуля перед очередным проходом
-static void Rewind(TScanner * sc) {
-    sc->setPos(0);
-    sc->setLine(1);
+static void Usage(const char * prog) {
+    printf("Usage: %s [-t|--tree] <source-file>\n"
+           "  -t, --tree   print the semantic tree on every block entry and exit\n",
+           prog);
 }
 
 int main(int argc, char * argv[]) {
-    // аргументы: имя модуля и необязательный ключ --tree для трассировки дерева
-    const char * fileName = "input.txt";
-    bool treeTrace = false;
+    const char * fileName  = NULL;
+    bool         treeTrace = false;
     for (int i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "--tree") == 0 || strcmp(argv[i], "-t") == 0)
+        if (strcmp(argv[i], "-t") == 0 || strcmp(argv[i], "--tree") == 0) {
             treeTrace = true;
-        else
+        }
+        else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
+            Usage(argv[0]);
+            return 0;
+        }
+        else {
             fileName = argv[i];
+        }
+    }
+    if (fileName == NULL) {
+        Usage(argv[0]);
+        return 2;
     }
 
-    TScanner * sc = NULL;
-
-    // чтение исходного модуля, ошибка здесь относится к этапу подготовки
     try {
-        sc = new TScanner(fileName);
-    }
-    catch (TError & e) {
-        ReportError(e);
-        return 1;
-    }
+        TScanner sc(fileName);
 
-    // первый этап: лексический анализ
-    try {
         LexicalAnalysis(sc);
-        printf("Лексический анализ выполнен\nОшибок нет\n");
-    }
-    catch (TLexError & e) {
-        ReportError(e);
-        delete sc;
-        return 1;
-    }
-
-    Rewind(sc);
-
-    // второй этап: синтаксический анализ
-    try {
+        Rewind(sc);
         SyntaxAnalysis(sc);
-        printf("Синтаксический анализ выполнен\nОшибок нет\n");
-    }
-    catch (TSynError & e) {
-        ReportError(e);
-        delete sc;
-        return 1;
-    }
-
-    Rewind(sc);
-
-    // третий этап: семантический анализ и печать построенного дерева
-    try {
+        Rewind(sc);
         SemanticAnalysis(sc);
-    }
-    catch (TSemError & e) {
-        ReportError(e);
-        delete sc;
-        return 1;
-    }
-
-    Rewind(sc);
-
-    // четвёртый этап: интерпретация программы
-    try {
+        Rewind(sc);
         Interpretation(sc, treeTrace);
     }
-    catch (TRunError & e) {
+    catch (const TError & e) {
         ReportError(e);
-        delete sc;
         return 1;
     }
-    catch (TError & e) {
-        ReportError(e);
-        delete sc;
-        return 1;
-    }
-
-    delete sc;
     return 0;
 }

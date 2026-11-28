@@ -1,55 +1,53 @@
-CXX      = g++
-CXXFLAGS = -std=c++11 -Wall -Wextra -O2 -Isrc
-TARGET   = compiler
-TESTBIN  = tests/run_tests
-SEMBIN   = tests/run_sem_tests
-INTERPBIN = tests/run_interp_tests
+CXX      ?= g++
+CXXFLAGS ?= -std=c++11 -Wall -Wextra -O2
+CPPFLAGS += -Isrc -MMD -MP
 
-SRCS = src/main.cpp src/Scanner.cpp src/Parser.cpp src/SemTree.cpp src/Interp.cpp
-OBJS = $(SRCS:.cpp=.o)
+BUILD    := build
+TARGET   := compiler
 
-# автотесты синтаксического анализатора
-TEST_SRCS = tests/tests.cpp src/Parser.cpp src/Scanner.cpp src/SemTree.cpp src/Interp.cpp
+# Everything except main.cpp is shared by the compiler and the test programs.
+LIB_SRCS := src/Scanner.cpp src/Parser.cpp src/SemTree.cpp src/Interp.cpp
+LIB_OBJS := $(LIB_SRCS:src/%.cpp=$(BUILD)/%.o)
 
-# автотесты семантического анализатора и семантического дерева
-SEM_SRCS  = tests/sem_tests.cpp src/Parser.cpp src/Scanner.cpp src/SemTree.cpp src/Interp.cpp
+TESTS     := syntax_tests semantic_tests interpreter_tests
+TEST_BINS := $(TESTS:%=$(BUILD)/tests/%)
 
-# автотесты интерпретатора
-INTERP_SRCS = tests/interp_tests.cpp src/Parser.cpp src/Scanner.cpp src/SemTree.cpp src/Interp.cpp
+FILE ?= examples/classes.txt
 
-HEADERS = src/defs.h src/Scanner.h src/Parser.h src/SemTree.h src/Interp.h
+.PHONY: all run test clean
 
-FILE ?= input.txt
+# Keep the test object files between builds.
+.SECONDARY:
 
 all: $(TARGET)
 
-$(TARGET): $(OBJS)
+$(TARGET): $(BUILD)/main.o $(LIB_OBJS)
 	$(CXX) $(CXXFLAGS) -o $@ $^
 
-%.o: %.cpp $(HEADERS)
-	$(CXX) $(CXXFLAGS) -c $< -o $@
+$(BUILD)/%.o: src/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
 
-# сборка автотестов синтаксического анализатора
-$(TESTBIN): $(TEST_SRCS) $(HEADERS)
-	$(CXX) $(CXXFLAGS) -o $@ $(TEST_SRCS)
+$(BUILD)/tests/%.o: tests/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CPPFLAGS) -Itests $(CXXFLAGS) -c $< -o $@
 
-# сборка автотестов семантического анализатора
-$(SEMBIN): $(SEM_SRCS) $(HEADERS)
-	$(CXX) $(CXXFLAGS) -o $@ $(SEM_SRCS)
-
-# сборка автотестов интерпретатора
-$(INTERPBIN): $(INTERP_SRCS) $(HEADERS)
-	$(CXX) $(CXXFLAGS) -o $@ $(INTERP_SRCS)
+$(BUILD)/tests/%: $(BUILD)/tests/%.o $(LIB_OBJS)
+	$(CXX) $(CXXFLAGS) -o $@ $^
 
 run: $(TARGET)
 	./$(TARGET) $(FILE)
 
-test: $(TESTBIN) $(SEMBIN) $(INTERPBIN)
-	./$(TESTBIN)
-	./$(SEMBIN)
-	./$(INTERPBIN)
+# Run every test program, even if an earlier one fails.
+test: $(TEST_BINS)
+	@status=0; \
+	for t in $(TEST_BINS); do \
+		echo "== $$t"; \
+		./$$t tests/data || status=1; \
+	done; \
+	exit $$status
 
 clean:
-	rm -f $(OBJS) $(TARGET) $(TESTBIN) $(SEMBIN) $(INTERPBIN)
+	rm -rf $(BUILD) $(TARGET)
 
-.PHONY: all run test clean
+-include $(wildcard $(BUILD)/*.d $(BUILD)/tests/*.d)

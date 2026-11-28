@@ -2,44 +2,43 @@
 
 #include "defs.h"
 
-// лексический анализатор: читает исходный модуль и выдаёт очередные лексемы
+// Lexical analyzer: reads a source module and produces tokens one by one.
 class TScanner {
 private:
-    TypeMod text;    // текст исходного модуля целиком
-    std::string fileName; // имя исходного модуля (для повторного разбора)
-    int     pos;     // текущая позиция в тексте
-    int     line;    // текущая строка исходного модуля
-    int     tokPos;  // позиция начала текущей (последней прочитанной) лексемы
-    int     tokLine; // строка начала текущей лексемы
+    TypeMod     text;     // whole source module text
+    std::string fileName; // source file name (needed to re-parse method bodies)
+    int         pos;      // current position in the text
+    int         line;     // current line number
+    int         tokPos;   // start position of the last scanned token
+    int         tokLine;  // line of the last scanned token
+
+    // Read the source module into the text buffer.
+    void getData(const char * FileName);
+
 public:
-    TScanner(const char * FileName);
-    ~TScanner() {}
+    explicit TScanner(const char * FileName);
 
-    // текущая позиция и строка в тексте, используются при повторном разборе
+    // Current position and line; used to rewind the scanner or jump into a method body.
     void setPos(int i)  { pos = i; }
-    int  getPos()       { return pos; }
+    int  getPos() const { return pos; }
     void setLine(int i) { line = i; }
-    int  getLine()      { return line; }
+    int  getLine() const { return line; }
 
-    // позиция начала текущей лексемы, нужна для сообщений об ошибках
-    int  getTokPos()  { return tokPos; }
-    int  getTokLine() { return tokLine; }
-    int  getCol()     { return ColOf(tokPos); }
-    void setTokPos(int i)  { tokPos  = i; }
-    void setTokLine(int i) { tokLine = i; }
+    // Start of the current token; used for error locations and look-ahead.
+    int  getTokPos() const  { return tokPos; }
+    int  getTokLine() const { return tokLine; }
+    int  getCol() const     { return ColOf(tokPos); }
+    void setTokPos(int i)   { tokPos  = i; }
+    void setTokLine(int i)  { tokLine = i; }
 
-    // имя исходного модуля
-    const char * GetFileName() { return fileName.c_str(); }
+    const char * GetFileName() const { return fileName.c_str(); }
 
-    // номер позиции в строке (с 1) для символа с индексом at
-    int  ColOf(int at);
+    // 1-based column of the character at index `at`.
+    int ColOf(int at) const;
 
-    // выбросить лексическую ошибку, функция не возвращает управление
+    // Throw a lexical error at the current token; never returns.
     [[noreturn]] void printError(const char * err, const char * lex);
 
-    // прочитать очередную лексему, вернуть её тип, изображение записать в l
+    // Scan the next token: return its code and store its text in `l`.
     int Scanner(LEX l);
-
-    // прочитать исходный модуль из файла в буфер text
-    void getData(const char * FileName);
 };

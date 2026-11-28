@@ -6,23 +6,24 @@
 #include <stdlib.h>
 #include <ctype.h>
 
-// максимальный размер исходного модуля в символах
+// Maximum size of a source module, in characters.
 #define MAX_TEXT 100000
-// максимальная длина одной лексемы вместе с завершающим нулём
+// Maximum length of a single lexeme, including the terminating zero.
 #define MAX_LEX 100
-// количество ключевых слов в таблице
+// Number of entries in the keyword table.
 #define MAX_KEYW 10
 
-// максимальная длина идентификатора
+// Maximum identifier length.
 #define MAX_IDENT 30
-// максимальная длина числовой константы
+// Maximum length of a numeric constant.
 #define MAX_CONST 30
-// максимальная длина комментария
+// Maximum comment length.
 #define MAX_COMMENT 150
+
 typedef char LEX[MAX_LEX];
 typedef char TypeMod[MAX_TEXT];
 
-// коды типов лексем, которые возвращает сканер
+// Token codes returned by the scanner.
 enum LEX_TYPE {
     KW_INT      = 1,
     KW_FLOAT    = 2,
@@ -70,45 +71,45 @@ enum LEX_TYPE {
     T_END       = 100
 };
 
-// базовое исключение компилятора: текст сообщения, место ошибки и вид ошибки
+// Base compiler exception: message text, source location and error kind.
 class TError {
 public:
-    std::string message;   // текст сообщения об ошибке
-    int         line;      // строка исходного модуля, 0 - не применимо
-    int         col;       // позиция в строке
+    std::string message;   // human-readable description
+    int         line;      // source line, 0 if not applicable
+    int         col;       // column within the line, 0 if not applicable
 
     TError(const std::string & m, int l, int c = 0)
         : message(m), line(l), col(c) {}
     virtual ~TError() {}
 
-    // название вида ошибки для вывода диагностики
-    virtual const char * Kind() const { return "Ошибка"; }
+    // Name of the error kind, used when printing diagnostics.
+    virtual const char * Kind() const { return "Error"; }
 };
 
-// лексическая ошибка: недопустимый символ, слишком длинная лексема или незакрытый комментарий
+// Lexical error: invalid character, overlong lexeme or unterminated comment.
 class TLexError : public TError {
 public:
     TLexError(const std::string & m, int l, int c = 0) : TError(m, l, c) {}
-    const char * Kind() const { return "Лексическая ошибка"; }
+    const char * Kind() const { return "Lexical error"; }
 };
 
-// синтаксическая ошибка: входной текст не соответствует правилам грамматики
+// Syntax error: the input does not match the grammar.
 class TSynError : public TError {
 public:
     TSynError(const std::string & m, int l, int c = 0) : TError(m, l, c) {}
-    const char * Kind() const { return "Синтаксическая ошибка"; }
+    const char * Kind() const { return "Syntax error"; }
 };
 
-// семантическая ошибка: нарушено контекстное условие языка
+// Semantic error: a context condition of the language is violated.
 class TSemError : public TError {
 public:
     TSemError(const std::string & m, int l, int c = 0) : TError(m, l, c) {}
-    const char * Kind() const { return "Семантическая ошибка"; }
+    const char * Kind() const { return "Semantic error"; }
 };
 
-// ошибка выполнения: деление на ноль, неинициализированная переменная, неподдерживаемая конструкция
+// Runtime error: division by zero, uninitialized variable, unsupported construct.
 class TRunError : public TError {
 public:
     TRunError(const std::string & m, int l, int c = 0) : TError(m, l, c) {}
-    const char * Kind() const { return "Ошибка выполнения"; }
+    const char * Kind() const { return "Runtime error"; }
 };

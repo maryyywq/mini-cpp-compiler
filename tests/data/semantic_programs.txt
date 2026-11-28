@@ -1,0 +1,735 @@
+// Test programs for the lexical, syntax and semantic levels.
+// Every error case documents what is wrong and the full expected compiler message.
+// The header format is described in tests/test_framework.h:
+//   // TEST: <name> | accept
+//   // TEST: <name> | error | <LEX|SYN|SEM> | <line> | <column> | <message part>
+// Program lines are numbered from 1 right after the header; `// END` closes a program.
+
+// 1. Lexical errors
+
+// 1.1 Invalid character
+// A character that does not belong to the language alphabet.
+// Lexical error (line 2, column 9): invalid character. Fragment: "#"
+// TEST: 1.1 Invalid character | error | LEX | 2 | 9 | invalid character
+int a = 1;
+int b = #;
+// END
+
+// 1.2 Identifier too long
+// An identifier longer than 30 characters.
+// Lexical error (line 1, column 5): identifier is too long (max 30 characters). Fragment: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+// TEST: 1.2 Identifier too long | error | LEX | 1 | 5 | identifier is too long
+int aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa;
+// END
+
+// 1.3 Constant too long
+// A numeric constant longer than 30 digits.
+// Lexical error (line 1, column 9): numeric constant is too long (max 30 characters). Fragment: "111111111111111111111111111111"
+// TEST: 1.3 Constant too long | error | LEX | 1 | 9 | numeric constant is too long
+int a = 1111111111111111111111111111111;
+// END
+
+// 1.4 Comment too long
+// A single-line comment longer than 150 characters.
+// Lexical error (line 2, column 1): comment is too long (max 150 characters)
+// TEST: 1.4 Comment too long | error | LEX | 2 | 1 | comment is too long
+int a = 1;
+// xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+// END
+
+// 1.5 Unterminated multi-line comment
+// A comment opened with /* and never closed.
+// Lexical error (line 2, column 1): unterminated comment
+// TEST: 1.5 Unterminated multi-line comment | error | LEX | 2 | 1 | unterminated comment
+int a = 1;
+/* comment
+// END
+
+// 1.6 Single ampersand
+// Logical AND written as a single &.
+// Lexical error (line 1, column 11): expected '&' after '&'. Fragment: "&"
+// TEST: 1.6 Single ampersand | error | LEX | 1 | 11 | expected '&'
+int a = 1 & 2;
+// END
+
+// 1.7 Single vertical bar
+// Logical OR written as a single |.
+// Lexical error (line 1, column 11): expected '|' after '|'. Fragment: "|"
+// TEST: 1.7 Single vertical bar | error | LEX | 1 | 11 | expected '|'
+int a = 1 | 2;
+// END
+
+// 2. Syntax errors
+
+// 2.1 Expression at top level
+// Only a class, a variable declaration or main may appear at top level.
+// Syntax error (line 1, column 1): expected a top-level declaration (class, type or void main), found: integer constant "1"
+// TEST: 2.1 Expression at top level | error | SYN | 1 | 1 | expected a top-level declaration
+1 + 2;
+// END
+
+// 2.2 Missing class name
+// The class keyword is not followed by a name.
+// Syntax error (line 1, column 7): expected: class name, found: { "{"
+// TEST: 2.2 Missing class name | error | SYN | 1 | 7 | expected: class name
+class { }
+// END
+
+// 2.3 Missing opening brace of a class
+// The class name is not followed by {.
+// Syntax error (line 1, column 9): expected: {, found: int "int"
+// TEST: 2.3 Missing opening brace of a class | error | SYN | 1 | 9 | expected: {
+class A int x;
+// END
+
+// 2.4 Missing closing brace of a class
+// The class body is not closed.
+// Syntax error (line 1, column 17): expected: }, found: end of file
+// TEST: 2.4 Missing closing brace of a class | error | SYN | 1 | 17 | expected: }
+class A { int x;
+// END
+
+// 2.5 Invalid class member
+// Something that is not a class member appears inside a class.
+// Syntax error (line 1, column 11): expected a class member, found: integer constant "1"
+// TEST: 2.5 Invalid class member | error | SYN | 1 | 11 | expected a class member
+class A { 1; }
+// END
+
+// 2.6 Missing colon after an access specifier
+// public or private is not followed by a colon.
+// Syntax error (line 1, column 18): expected: :, found: int "int"
+// TEST: 2.6 Missing colon after an access specifier | error | SYN | 1 | 18 | expected: :
+class A { public int x; }
+// END
+
+// 2.7 Missing method name
+// void inside a class is not followed by a method name.
+// Syntax error (line 1, column 16): expected: method name, found: ( "("
+// TEST: 2.7 Missing method name | error | SYN | 1 | 16 | expected: method name
+class A { void ( ) { } }
+// END
+
+// 2.8 Missing opening parenthesis of a method
+// The method name is not followed by (.
+// Syntax error (line 1, column 18): expected: (, found: { "{"
+// TEST: 2.8 Missing opening parenthesis of a method | error | SYN | 1 | 18 | expected: (
+class A { void m { } }
+// END
+
+// 2.9 Missing closing parenthesis of a method
+// The parameter list of a method is not closed.
+// Syntax error (line 1, column 19): expected: ), found: { "{"
+// TEST: 2.9 Missing closing parenthesis of a method | error | SYN | 1 | 19 | expected: )
+class A { void m( { } }
+// END
+
+// 2.10 Missing variable name
+// A declaration has a type but no variable name.
+// Syntax error (line 1, column 5): expected: variable name, found: ; ";"
+// TEST: 2.10 Missing variable name | error | SYN | 1 | 5 | expected: variable name
+int ;
+// END
+
+// 2.11 Missing semicolon after a declaration
+// A variable declaration is not terminated with a semicolon.
+// Syntax error (line 4, column 1): expected: ;, found: } "}"
+// TEST: 2.11 Missing semicolon after a declaration | error | SYN | 4 | 1 | expected: ;
+void main()
+{
+    int a
+}
+// END
+
+// 2.12 Missing opening parenthesis after main
+// main is not followed by (.
+// Syntax error (line 1, column 11): expected: (, found: { "{"
+// TEST: 2.12 Missing opening parenthesis after main | error | SYN | 1 | 11 | expected: (
+void main { }
+// END
+
+// 2.13 Missing closing parenthesis in the main header
+// The header of main is not closed.
+// Syntax error (line 1, column 12): expected: ), found: { "{"
+// TEST: 2.13 Missing closing parenthesis in the main header | error | SYN | 1 | 12 | expected: )
+void main( { }
+// END
+
+// 2.14 Missing body of main
+// The header of main is not followed by {.
+// Syntax error (line 1, column 12): expected: {, found: end of file
+// TEST: 2.14 Missing body of main | error | SYN | 1 | 12 | expected: {
+void main()
+// END
+
+// 2.15 Missing closing brace of a block
+// A block is not closed.
+// Syntax error (line 2, column 2): expected: }, found: end of file
+// TEST: 2.15 Missing closing brace of a block | error | SYN | 2 | 2 | expected: }
+void main()
+{
+// END
+
+// 2.16 Missing opening parenthesis of if
+// The if keyword is not followed by (.
+// Syntax error (line 4, column 8): expected: (, found: identifier "b"
+// TEST: 2.16 Missing opening parenthesis of if | error | SYN | 4 | 8 | expected: (
+void main()
+{
+    bool b;
+    if b
+        b = true;
+}
+// END
+
+// 2.17 Missing closing parenthesis of an if condition
+// The condition of if is not closed.
+// Syntax error (line 5, column 9): expected: ), found: identifier "b"
+// TEST: 2.17 Missing closing parenthesis of an if condition | error | SYN | 5 | 9 | expected: )
+void main()
+{
+    bool b;
+    if (b
+        b = true;
+}
+// END
+
+// 2.18 Missing if condition
+// The parentheses of if contain no expression.
+// Syntax error (line 3, column 9): expected a primary expression, found: ) ")"
+// TEST: 2.18 Missing if condition | error | SYN | 3 | 9 | expected a primary expression
+void main()
+{
+    if ()
+        ;
+}
+// END
+
+// 2.19 Missing if body
+// The condition of if is not followed by a statement.
+// Syntax error (line 4, column 1): expected a statement, found: } "}"
+// TEST: 2.19 Missing if body | error | SYN | 4 | 1 | expected a statement
+void main()
+{
+    if (true)
+}
+// END
+
+// 2.20 else without if
+// An else branch with no preceding if.
+// Syntax error (line 3, column 5): expected a statement, found: else "else"
+// TEST: 2.20 else without if | error | SYN | 3 | 5 | expected a statement
+void main()
+{
+    else
+        ;
+}
+// END
+
+// 2.21 Expression as a statement
+// An expression is not a statement.
+// Syntax error (line 3, column 5): expected a statement, found: integer constant "1"
+// TEST: 2.21 Expression as a statement | error | SYN | 3 | 5 | expected a statement
+void main()
+{
+    1 + 2;
+}
+// END
+
+// 2.22 Name as a statement
+// A name without an assignment or a method call is not a statement.
+// Syntax error (line 4, column 6): expected '=' or a method call, found: ; ";"
+// TEST: 2.22 Name as a statement | error | SYN | 4 | 6 | expected '=' or a method call
+int a;
+void main()
+{
+    a;
+}
+// END
+
+// 2.23 Missing assignment operator
+// A name is followed by neither = nor a method call.
+// Syntax error (line 4, column 7): expected '=' or a method call, found: integer constant "1"
+// TEST: 2.23 Missing assignment operator | error | SYN | 4 | 7 | expected '=' or a method call
+int a;
+void main()
+{
+    a 1;
+}
+// END
+
+// 2.24 Missing semicolon after an assignment
+// An assignment is not terminated with a semicolon.
+// Syntax error (line 5, column 1): expected: ;, found: } "}"
+// TEST: 2.24 Missing semicolon after an assignment | error | SYN | 5 | 1 | expected: ;
+int a;
+void main()
+{
+    a = 1
+}
+// END
+
+// 2.25 Missing semicolon after a method call
+// A method call is not terminated with a semicolon.
+// Syntax error (line 11, column 1): expected: ;, found: } "}"
+// TEST: 2.25 Missing semicolon after a method call | error | SYN | 11 | 1 | expected: ;
+class A
+{
+    void m()
+    {
+    }
+}
+void main()
+{
+    A a;
+    a.m()
+}
+// END
+
+// 2.26 Missing closing parenthesis of a method call
+// The argument list of a call is not closed.
+// Syntax error (line 10, column 9): expected: ), found: ; ";"
+// TEST: 2.26 Missing closing parenthesis of a method call | error | SYN | 10 | 9 | expected: )
+class A
+{
+    void m()
+    {
+    }
+}
+void main()
+{
+    A a;
+    a.m(;
+}
+// END
+
+// 2.27 Missing operand after an operator
+// The + operator has no right operand.
+// Syntax error (line 1, column 13): expected a primary expression, found: ; ";"
+// TEST: 2.27 Missing operand after an operator | error | SYN | 1 | 13 | expected a primary expression
+int a = 1 + ;
+// END
+
+// 2.28 Missing closing parenthesis in an expression
+// A parenthesized expression is not closed.
+// Syntax error (line 1, column 15): expected: ), found: ; ";"
+// TEST: 2.28 Missing closing parenthesis in an expression | error | SYN | 1 | 15 | expected: )
+int a = (1 + 2;
+// END
+
+// 2.29 Trailing comma in a declaration
+// A comma in a declaration list is not followed by a name.
+// Syntax error (line 3, column 12): expected: variable name, found: ; ";"
+// TEST: 2.29 Trailing comma in a declaration | error | SYN | 3 | 12 | expected: variable name
+void main()
+{
+    int a, ;
+}
+// END
+
+// 2.30 Extra closing brace
+// An extra closing brace after the program.
+// Syntax error (line 1, column 15): expected a top-level declaration (class, type or void main), found: } "}"
+// TEST: 2.30 Extra closing brace | error | SYN | 1 | 15 | expected a top-level declaration
+void main(){} }
+// END
+
+// 2.31 Two constants in a row
+// An operator is missing between two constants.
+// Syntax error (line 1, column 11): expected: ;, found: integer constant "2"
+// TEST: 2.31 Two constants in a row | error | SYN | 1 | 11 | expected: ;
+int a = 1 2;
+// END
+
+// 2.32 Method call with arguments
+// Methods have no parameters.
+// Syntax error (line 10, column 9): expected: ), found: integer constant "1"
+// TEST: 2.32 Method call with arguments | error | SYN | 10 | 9 | expected: )
+class A
+{
+    void m()
+    {
+    }
+}
+void main()
+{
+    A a;
+    a.m(1);
+}
+// END
+
+// 3. Semantic errors (context conditions)
+// Every condition has a valid program and a program that violates it.
+
+// 3.1 Unique declarations within a scope
+// A name must not be declared twice in the same scope.
+
+// TEST: 3.1.1 Unique declarations within a scope (valid) | accept
+int limit;
+int rate;
+void main()
+{
+    int step;
+    step = 1;
+}
+// END
+
+// Semantic error (line 2, column 5): redeclaration of identifier "limit" (previously declared at line 1, column 5)
+// TEST: 3.1.2 Unique declarations within a scope (invalid) | error | SEM | 2 | 5 | redeclaration
+int limit;
+int limit;
+// END
+
+// 3.2 Declaration before use
+// An identifier must be declared before it is used.
+
+// TEST: 3.2.1 Declaration before use (valid) | accept
+int a;
+void main()
+{
+    a = 1;
+}
+// END
+
+// Semantic error (line 3, column 5): identifier "a" is not declared
+// TEST: 3.2.2 Declaration before use (invalid) | error | SEM | 3 | 5 | not declared
+void main()
+{
+    a = 1;
+}
+int a;
+// END
+
+// 3.3 Use within the scope of a declaration
+// A name declared in a block is not visible outside of it.
+
+// TEST: 3.3.1 Use within the scope of a declaration (valid) | accept
+void main()
+{
+    int a;
+    {
+        int a;
+        a = 1;
+    }
+    a = 2;
+}
+// END
+
+// Semantic error (line 6, column 5): identifier "a" is not declared
+// TEST: 3.3.2 Use within the scope of a declaration (invalid) | error | SEM | 6 | 5 | not declared
+void main()
+{
+    {
+        int a;
+    }
+    a = 2;
+}
+// END
+
+// 3.4 Declared type in a declaration
+// A type given by a class name must be declared.
+
+// TEST: 3.4.1 Declared type in a declaration (valid) | accept
+class A
+{
+    int x;
+}
+void main()
+{
+    A a;
+    a.x = 1;
+}
+// END
+
+// Semantic error (line 3, column 5): class "Unknown" is not declared
+// TEST: 3.4.2 Declared type in a declaration (invalid) | error | SEM | 3 | 5 | not declared
+void main()
+{
+    Unknown u;
+}
+// END
+
+// 3.5 Types in assignments and initializations
+// The right-hand side must be compatible with the left-hand side.
+
+// TEST: 3.5.1 Types in assignments and initializations (valid) | accept
+int i = 1;
+float f = 1.5;
+bool b = true;
+// END
+
+// Semantic error (line 5, column 9): incompatible types in assignment: int = bool
+// TEST: 3.5.2 Types in assignments and initializations (invalid) | error | SEM | 5 | 9 | incompatible types
+void main()
+{
+    int a;
+    bool b;
+    a = b;
+}
+// END
+
+// 3.6 Operand types of arithmetic operators
+// Arithmetic operators accept numeric operands only.
+
+// TEST: 3.6.1 Operand types of arithmetic operators (valid) | accept
+int a = 2;
+float f = a * 2 + 1.5;
+// END
+
+// Semantic error (line 4, column 15): operator "+" is not defined for types bool and int
+// TEST: 3.6.2 Operand types of arithmetic operators (invalid) | error | SEM | 4 | 15 | is not defined
+void main()
+{
+    bool b;
+    int a = b + 1;
+}
+// END
+
+// 3.7 Operand types of comparison operators
+// <, <=, >, >= accept numeric operands only.
+
+// TEST: 3.7.1 Operand types of comparison operators (valid) | accept
+bool b = 1 < 1.5;
+// END
+
+// Semantic error (line 5, column 16): comparison operator "<" is not defined for types bool and bool
+// TEST: 3.7.2 Operand types of comparison operators (invalid) | error | SEM | 5 | 16 | is not defined
+void main()
+{
+    bool a;
+    bool b;
+    bool c = a < b;
+}
+// END
+
+// 3.8 Operand types of equality operators
+// Both operands of == and != must have the same kind of type.
+
+// TEST: 3.8.1 Operand types of equality operators (valid) | accept
+bool a;
+bool b;
+bool c = a == b;
+// END
+
+// Semantic error (line 5, column 16): operator "==" is not defined for types bool and int
+// TEST: 3.8.2 Operand types of equality operators (invalid) | error | SEM | 5 | 16 | is not defined
+void main()
+{
+    bool a;
+    int b;
+    bool c = a == b;
+}
+// END
+
+// 3.9 Operand types of logical operators
+// &&, || and ! accept bool operands only.
+
+// TEST: 3.9.1 Operand types of logical operators (valid) | accept
+bool a = true && false || !true;
+// END
+
+// Semantic error (line 4, column 16): operator "&&" is not defined for types int and bool
+// TEST: 3.9.2 Operand types of logical operators (invalid) | error | SEM | 4 | 16 | is not defined
+void main()
+{
+    int a;
+    bool b = a && true;
+}
+// END
+
+// 3.10 Type of an if condition
+// The condition of if must be of type bool.
+
+// TEST: 3.10.1 Type of an if condition (valid) | accept
+void main()
+{
+    bool b;
+    if (b)
+        b = false;
+}
+// END
+
+// Semantic error (line 4, column 9): if condition must be of type bool, got int
+// TEST: 3.10.2 Type of an if condition (invalid) | error | SEM | 4 | 9 | must be of type bool
+void main()
+{
+    int a;
+    if (a)
+        a = 1;
+}
+// END
+
+// 3.11 Access to a class field
+// The field must be declared in the object's class.
+
+// TEST: 3.11.1 Access to a class field (valid) | accept
+class A
+{
+    int x;
+}
+void main()
+{
+    A a;
+    a.x = 1;
+}
+// END
+
+// Semantic error (line 8, column 7): class "A" has no member "y"
+// TEST: 3.11.2 Access to a class field (invalid) | error | SEM | 8 | 7 | has no member
+class A
+{
+    int x;
+}
+void main()
+{
+    A a;
+    a.y = 1;
+}
+// END
+
+// 3.12 Class method call
+// The method must be declared in the object's class.
+
+// TEST: 3.12.1 Class method call (valid) | accept
+class A
+{
+    void m()
+    {
+    }
+}
+void main()
+{
+    A a;
+    a.m();
+}
+// END
+
+// Semantic error (line 8, column 7): class "A" has no member "foo"
+// TEST: 3.12.2 Class method call (invalid) | error | SEM | 8 | 7 | has no member
+class A
+{
+    int x;
+}
+void main()
+{
+    A a;
+    a.foo();
+}
+// END
+
+// 3.13 Valid left-hand side of an assignment
+// The left-hand side of = must be a variable or a field.
+
+// TEST: 3.13.1 Valid left-hand side of an assignment (valid) | accept
+class A
+{
+    int x;
+}
+void main()
+{
+    A a;
+    a.x = 5;
+}
+// END
+
+// Semantic error (line 10, column 7): "m" is a class method; parentheses are required to call it
+// TEST: 3.13.2 Valid left-hand side of an assignment (invalid) | error | SEM | 10 | 7 | is a class method
+class A
+{
+    void m()
+    {
+    }
+}
+void main()
+{
+    A a;
+    a.m = 1;
+}
+// END
+
+// 3.14 Class and method names are not variables
+// A class or method name cannot be used as a variable.
+
+// TEST: 3.14.1 Class and method names are not variables (valid) | accept
+class A
+{
+    int x;
+}
+void main()
+{
+    A a;
+    int y = a.x;
+}
+// END
+
+// Semantic error (line 6, column 13): "A" is a class name, not a variable
+// TEST: 3.14.2 Class and method names are not variables (invalid) | error | SEM | 6 | 13 | is a class name
+class A
+{
+}
+void main()
+{
+    int x = A;
+}
+// END
+
+// 3.15 Constructor and destructor names match the class name
+
+// TEST: 3.15.1 Constructor and destructor names match the class name (valid) | accept
+class A
+{
+    int x;
+    A()
+    {
+        x = 0;
+    }
+    ~A()
+    {
+    }
+}
+// END
+
+// Semantic error (line 3, column 5): constructor name "B" does not match class name "A"
+// TEST: 3.15.2 Constructor and destructor names match the class name (invalid) | error | SEM | 3 | 5 | does not match
+class A
+{
+    B()
+    {
+    }
+}
+// END
+
+// 3.16 Access control for class members
+// A private member is accessible only in methods of its own class.
+
+// TEST: 3.16.1 Access control for class members (valid) | accept
+class A
+{
+private:
+    int x;
+public:
+    void inc()
+    {
+        x = x + 1;
+    }
+}
+void main()
+{
+    A a;
+    a.inc();
+}
+// END
+
+// Semantic error (line 9, column 7): member "x" of class "A" is private and not accessible outside the class
+// TEST: 3.16.2 Access control for class members (invalid) | error | SEM | 9 | 7 | private
+class A
+{
+private:
+    int x;
+}
+void main()
+{
+    A a;
+    a.x = 1;
+}
+// END

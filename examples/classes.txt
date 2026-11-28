@@ -1,0 +1,62 @@
+// Demo program: classes with fields, private members, a constructor and a
+// destructor, a member object, recursion and object assignment.
+int count = 0;
+
+class Bar {
+    int a = 3, c = 4;
+
+    // Recursively increments the global counter up to 10.
+    void countUp() {
+        if (count < 10)
+        {
+            count = count + 1;
+            countUp();
+        }
+    }
+}
+
+class Foo {
+    Foo() {
+        count = count + 1;
+    }
+    ~Foo() {
+        count = count - 1;
+    }
+
+    bool flag = true;
+
+    Bar bar;
+
+private:
+    int a = -1, b = 1;
+
+    void doubleSecret() {
+        count = count * 10;
+    }
+public:
+    void doubleCount() {
+        doubleSecret();
+    }
+    void step() {
+        a = a + 1;
+        b = b * 10;
+    }
+}
+
+void main()
+{
+    Foo f2, f3;
+
+    f2 = f3;
+    f2.step();
+
+    if (f2.flag) {
+        f2.flag = false;
+    }
+    if (f2.flag)
+        f2.step();
+    else
+        f2.bar.countUp();
+
+    f3.doubleCount();
+}
