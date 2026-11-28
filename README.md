@@ -2,8 +2,8 @@
 
 [![CI](https://github.com/maryyywq/mini-cpp-compiler/actions/workflows/ci.yml/badge.svg)](https://github.com/maryyywq/mini-cpp-compiler/actions/workflows/ci.yml)
 
-A teaching compiler for a small subset of C++, written in C++11 as a series of
-compiler construction labs. It implements every stage by hand — no generators:
+Compiler for a small subset of C++, written in C++11 as a series of
+compiler constructions. It implements every stage by hand — no generators:
 
 1. **Lexical analysis** — a hand-written scanner (`TScanner`).
 2. **Syntax analysis** — a recursive-descent parser (`TParser`).
