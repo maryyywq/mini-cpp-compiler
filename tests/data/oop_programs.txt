@@ -1,0 +1,321 @@
+// Interpreter tests for classes and objects: constructors, destructors, methods,
+// object assignment and member objects. The header format is described in
+// tests/test_framework.h. Fields assigned inside a method appear in `values:`
+// under their plain name (e.g. `value`), fields assigned from outside under
+// their full path (e.g. `a.x`).
+
+// TEST: 1. Constructor initializes fields, methods modify them | values: value=12, v=12
+class Counter
+{
+public:
+    int value;
+    Counter()
+    {
+        value = 10;
+    }
+    void inc()
+    {
+        value = value + 1;
+    }
+}
+void main()
+{
+    Counter c;
+    c.inc();
+    c.inc();
+    int v = c.value;
+}
+// END
+
+// TEST: 2. Destructors run when a block ends | values: alive=0, inside=2, after=0
+int alive = 0;
+class Tracker
+{
+public:
+    Tracker()
+    {
+        alive = alive + 1;
+    }
+    ~Tracker()
+    {
+        alive = alive - 1;
+    }
+}
+void main()
+{
+    int inside;
+    int after;
+    {
+        Tracker t1, t2;
+        inside = alive;
+    }
+    after = alive;
+}
+// END
+
+// TEST: 3. Field initializers provide default values | values: s=12
+class Defaults
+{
+public:
+    int a = 5;
+    int b = 7;
+}
+void main()
+{
+    Defaults d;
+    int s = d.a + d.b;
+}
+// END
+
+// TEST: 4. Object assignment copies every field | values: x=0, y=0, a.x=100, a.y=4, bx=3, by=4
+class Point
+{
+public:
+    int x;
+    int y;
+    Point()
+    {
+        x = 0;
+        y = 0;
+    }
+}
+void main()
+{
+    Point a, b;
+    a.x = 3;
+    a.y = 4;
+    b = a;
+    a.x = 100;
+    int bx = b.x;
+    int by = b.y;
+}
+// END
+
+// TEST: 5. Methods of member objects | values: power=200, speed=100, p=200
+class Engine
+{
+public:
+    int power;
+    Engine()
+    {
+        power = 100;
+    }
+    void boost()
+    {
+        power = power * 2;
+    }
+}
+class Car
+{
+public:
+    Engine engine;
+    int speed = 0;
+    void drive()
+    {
+        engine.boost();
+        speed = engine.power / 2;
+    }
+}
+void main()
+{
+    Car car;
+    car.drive();
+    int p = car.engine.power;
+}
+// END
+
+// TEST: 6. Recursive call of a private method of the same object | values: count=5
+int count = 0;
+class Looper
+{
+private:
+    void step()
+    {
+        if (count < 5)
+        {
+            count = count + 1;
+            step();
+        }
+    }
+public:
+    void run()
+    {
+        step();
+    }
+}
+void main()
+{
+    Looper l;
+    l.run();
+}
+// END
+
+// TEST: 7. Construction and destruction order of member objects | values: order=1243
+int order = 0;
+class Inner
+{
+public:
+    Inner()
+    {
+        order = order * 10 + 1;
+    }
+    ~Inner()
+    {
+        order = order * 10 + 3;
+    }
+}
+class Outer
+{
+public:
+    Inner in;
+    Outer()
+    {
+        order = order * 10 + 2;
+    }
+    ~Outer()
+    {
+        order = order * 10 + 4;
+    }
+}
+void main()
+{
+    {
+        Outer o;
+    }
+}
+// END
+
+// TEST: 8. Global objects are destroyed when the program ends | values: destroyed=2
+int destroyed = 0;
+class G
+{
+public:
+    ~G()
+    {
+        destroyed = destroyed + 1;
+    }
+}
+G g1, g2;
+void main()
+{
+}
+// END
+
+// TEST: 9. Each object has its own fields | values: n=0, a.n=1, b.n=2, sum=3
+class Box
+{
+public:
+    int n;
+    Box()
+    {
+        n = 0;
+    }
+}
+void main()
+{
+    Box a, b;
+    a.n = 1;
+    b.n = 2;
+    int sum = a.n + b.n;
+}
+// END
+
+// Errors
+
+// TEST: 10. Infinite recursion is stopped | error | RUN | 6 | 9 | maximum method call depth exceeded
+class R
+{
+public:
+    void f()
+    {
+        f();
+    }
+}
+void main()
+{
+    R r;
+    r.f();
+}
+// END
+
+// TEST: 11. Reading a field that was never assigned | error | RUN | 9 | 13 | is not initialized
+class P
+{
+public:
+    int x;
+}
+void main()
+{
+    P p;
+    int v = p.x;
+}
+// END
+
+// TEST: 12. Division by zero inside a method | error | RUN | 7 | 15 | division by zero
+class D
+{
+public:
+    int x;
+    void broken()
+    {
+        x = 1 / 0;
+    }
+}
+void main()
+{
+    D d;
+    d.broken();
+}
+// END
+
+// TEST: 13. Private constructor is not accessible | error | SEM | 10 | 7 | is private
+class S
+{
+private:
+    S()
+    {
+    }
+}
+void main()
+{
+    S s;
+}
+// END
+
+// TEST: 14. Private method is not accessible from outside | error | SEM | 11 | 7 | private
+class A
+{
+private:
+    void hidden()
+    {
+    }
+}
+void main()
+{
+    A a;
+    a.hidden();
+}
+// END
+
+// TEST: 15. Method call without an object outside of a class | error | SEM | 3 | 5 | only inside a class method
+void main()
+{
+    foo();
+}
+// END
+
+// TEST: 16. Class cannot contain a field of its own type | error | SEM | 3 | 10 | its own type
+class Node
+{
+    Node next;
+}
+// END
+
+// TEST: 17. Destructor name must match the class name | error | SEM | 3 | 6 | does not match
+class A
+{
+    ~B()
+    {
+    }
+}
+// END

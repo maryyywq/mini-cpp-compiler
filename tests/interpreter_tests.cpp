@@ -1,5 +1,5 @@
 // Interpreter tests:
-//   * programs from tests/data/interpreter_programs.txt
+//   * programs from tests/data/interpreter_programs.txt and tests/data/oop_programs.txt
 //     (final variable values and runtime errors);
 //   * the assignment trace, implicit conversion warnings and tree trace output.
 #include "test_framework.h"
@@ -161,6 +161,7 @@ void TreeTraceTests() {
 int main(int argc, char * argv[]) {
     const std::string dir = test::DataDir(argc, argv);
     test::RunCases(dir + "/interpreter_programs.txt", true);
+    test::RunCases(dir + "/oop_programs.txt", true);
 
     AssignmentTraceTests();
     ObjectTraceTests();
