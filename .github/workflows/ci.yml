@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Build and test (${{ matrix.compiler }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [g++, clang++]
+    env:
+      CXX: ${{ matrix.compiler }}
+      CXXFLAGS: -std=c++11 -Wall -Wextra -Werror -O2
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: make -j"$(nproc)"
+
+      - name: Test
+        run: make -j"$(nproc)" test
+
+      - name: Run the demo program
+        run: ./compiler examples/classes.txt
+
+  sanitizers:
+    name: Test with ASan and UBSan
+    runs-on: ubuntu-latest
+    env:
+      CXX: g++
+      CXXFLAGS: -std=c++11 -Wall -Wextra -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: make -j"$(nproc)"
+
+      - name: Test
+        run: make -j"$(nproc)" test
+
+      - name: Run the demo program with tree tracing
+        run: ./compiler -t examples/classes.txt > /dev/null

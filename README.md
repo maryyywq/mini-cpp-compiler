@@ -1,5 +1,7 @@
 # Mini C++ Compiler
 
+[![CI](https://github.com/maryyywq/mini-cpp-compiler/actions/workflows/ci.yml/badge.svg)](https://github.com/maryyywq/mini-cpp-compiler/actions/workflows/ci.yml)
+
 A teaching compiler for a small subset of C++, written in C++11 as a series of
 compiler construction labs. It implements every stage by hand — no generators:
 
@@ -203,6 +205,15 @@ cases can be added without touching C++ code:
 
 Program lines are numbered from 1 right after the header. The format is
 documented in `tests/test_framework.h`.
+
+GitHub Actions runs the tests on every push and pull request with GCC and
+Clang (warnings are errors), and once more under AddressSanitizer and
+UndefinedBehaviorSanitizer. The same sanitizer build can be run locally:
+
+```sh
+make clean
+make test CXXFLAGS="-std=c++11 -g -fsanitize=address,undefined"
+```
 
 ## Project layout
 
